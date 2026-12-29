@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pendantic — Family</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#faf8f4; --ink:#1d1c1a; --muted:#6b665e; --line:#e2ddd3;
+    --accent:#0e7f5b; --accent-soft:#e6f2ed; --danger:#d03b3b;
+    --warn:#b8792a; --warn-soft:#fbf1e2;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:var(--paper);color:var(--ink);
+    font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:16px;line-height:1.6;
+    padding:32px 20px 80px;
+  }
+  .wrap{max-width:820px;margin:0 auto}
+  h1{font-family:Fraunces,serif;font-size:32px;font-weight:600;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 28px}
+  h2{font-family:Fraunces,serif;font-size:21px;font-weight:600;margin:32px 0 12px}
+
+  .status{border-radius:18px;padding:24px;border:2px solid var(--line);background:#fff;margin-bottom:8px}
+  .status.steady{border-color:var(--accent);background:var(--accent-soft)}
+  .status.quieter,.status.shift{border-color:var(--warn);background:var(--warn-soft)}
+  .status.sudden{border-color:var(--danger);background:#fbeaea}
+  .status h3{font-family:Fraunces,serif;font-size:25px;margin:0 0 8px;font-weight:600}
+  .status p{margin:0 0 10px}
+  .action{font-weight:600}
+
+  .drivers{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .chip{background:rgba(0,0,0,.05);border-radius:999px;padding:4px 12px;font-size:14px}
+
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:12px}
+  .row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .meta{color:var(--muted);font-size:14px}
+
+  button{font-family:inherit;font-size:15px;border-radius:10px;border:1px solid var(--line);
+    background:#fff;color:var(--ink);padding:8px 14px;cursor:pointer;min-height:40px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.link{border:none;background:none;color:var(--muted);text-decoration:underline;padding:4px}
+  input,select{font-family:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line);
+    border-radius:10px;background:#fff;color:var(--ink)}
+  form.add{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  form.add input{flex:1;min-width:220px}
+
+  .note{background:#fff;border:1px dashed var(--line);border-radius:14px;padding:18px;color:var(--muted);font-size:14.5px}
+  .note strong{color:var(--ink)}
+  .empty{color:var(--muted);font-style:italic}
+  svg{display:block;width:100%;height:auto;overflow:visible}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>How <span id="who">she</span> is doing</h1>
+  <p class="sub" id="lastseen"></p>
+
+  <div id="status" class="status"><h3>Loading…</h3></div>
+  <div id="chartWrap"></div>
+
+  <h2>Reminders</h2>
+  <form class="add" id="addRem">
+    <input id="remPhrase" placeholder="e.g. take her tablets at 12pm every day" required>
+    <button class="primary" type="submit">Add</button>
+  </form>
+  <div id="reminders"></div>
+
+  <h2>What Pendantic remembers</h2>
+  <form class="add" id="addMem">
+    <select id="memType">
+      <option value="person">Person</option>
+      <option value="preference">Preference</option>
+      <option value="routine">Routine</option>
+      <option value="history">History</option>
+      <option value="place">Place</option>
+      <option value="health">Health</option>
+    </select>
+    <input id="memText" placeholder="e.g. Her son David calls on Sunday evenings" required>
+    <button class="primary" type="submit">Add</button>
+  </form>
+  <div id="memories"></div>
+
+  <h2>What this is, and what it is not</h2>
+  <div class="note">
+    <p><strong>This is not a medical device and it does not diagnose anything.</strong> It compares how she speaks now with how she spoke when Pendantic started, and tells you when that has changed in a way that lasted.</p>
+    <p>Speech changes for many ordinary reasons: a cold, tiredness, new dentures, hearing, medication, low mood, or simply getting older. Roughly a third of people over fifty have measurably altered voices with nothing wrong at all, which is why this compares her only against herself.</p>
+    <p>It cannot see memory. It has nothing useful to say about whether she is forgetting things. Anything it does flag is a prompt to have a conversation, or to mention it at the next GP visit, and never a conclusion.</p>
+    <p id="enrolNote"></p>
+  </div>
+</div>
+
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const when = iso => new Date(iso).toLocaleString([], {weekday:"short", hour:"numeric", minute:"2-digit", day:"numeric", month:"short"});
+
+async function load() {
+  const s = await (await fetch("/api/status")).json();
+
+  document.getElementById("who").textContent = "she";
+  document.getElementById("lastseen").textContent = s.lastSeenAt
+    ? "Last spoke with Pendantic " + when(s.lastSeenAt)
+    : "No conversations yet.";
+
+  const box = document.getElementById("status");
+  box.className = "status " + s.level;
+  box.innerHTML = `
+    <h3>${esc(s.headline)}</h3>
+    <p>${esc(s.detail)}</p>
+    ${s.action ? `<p class="action">${esc(s.action)}</p>` : ""}
+    ${(s.drivers?.length) ? `<div class="drivers">${s.drivers.map(d =>
+        `<span class="chip">${esc(d.label)}</span>`).join("")}</div>` : ""}
+  `;
+
+  document.getElementById("enrolNote").textContent = s.enrolled
+    ? `Baseline established from her first conversations. ${s.sessions} conversations recorded, ${s.scorableWindows} weeks with enough talking to judge.`
+    : `Still learning. ${s.enrolNeeded} more conversations needed before any trend is shown.`;
+
+  drawTrend(s.trend || []);
+  renderReminders(s.reminders || []);
+  renderMemories();
+}
+
+/* Composite deviation from her own frozen baseline, one point per week.
+   Plotted as a band rather than a line to a threshold, because the number
+   itself is not meaningful to a family and should not look precise. */
+function drawTrend(trend) {
+  const wrap = document.getElementById("chartWrap");
+  if (trend.length < 2) { wrap.innerHTML = ""; return; }
+
+  const W = 780, H = 150, P = 28;
+  const xs = (i) => P + i * (W - 2*P) / Math.max(1, trend.length - 1);
+  const lo = Math.min(-1, ...trend.map(t => t.score));
+  const hi = Math.max(3, ...trend.map(t => t.score));
+  const ys = (v) => H - P - (v - lo) * (H - 2*P) / (hi - lo);
+
+  const line = trend.map((t, i) => `${i ? "L" : "M"}${xs(i).toFixed(1)},${ys(t.score).toFixed(1)}`).join(" ");
+  const thresholdY = ys(2.5);
+
+  wrap.innerHTML = `
+    <div class="card">
+      <div class="row"><strong>Change from her own baseline</strong>
+        <span class="meta">${trend.length} weeks</span></div>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly deviation from baseline">
+        <rect x="${P}" y="${P/2}" width="${W-2*P}" height="${Math.max(0,thresholdY-P/2)}"
+              fill="#fbf1e2"/>
+        <line x1="${P}" y1="${thresholdY}" x2="${W-P}" y2="${thresholdY}"
+              stroke="#b8792a" stroke-dasharray="4 4" stroke-width="1"/>
+        <text x="${W-P}" y="${thresholdY-6}" text-anchor="end" font-size="11" fill="#b8792a">
+          worth mentioning above here</text>
+        <path d="${line}" fill="none" stroke="#0e7f5b" stroke-width="2.5"
+              stroke-linejoin="round" stroke-linecap="round"/>
+        ${trend.map((t,i)=>`<circle cx="${xs(i).toFixed(1)}" cy="${ys(t.score).toFixed(1)}" r="3.5"
+              fill="#0e7f5b"/>`).join("")}
+      </svg>
+      <p class="meta" style="margin:6px 0 0">Each point is one week. Higher means further from how she sounded when Pendantic started. A single high week is normal and is not shown as anything.</p>
+    </div>`;
+}
+
+function renderReminders(list) {
+  const el = document.getElementById("reminders");
+  if (!list.length) { el.innerHTML = `<p class="empty">Nothing scheduled.</p>`; return; }
+  el.innerHTML = list.map(r => `
+    <div class="card"><div class="row">
+      <div>
+        <strong>${esc(r.title)}</strong>
+        <div class="meta">${when(r.dueAt)}${r.recur !== "none" ? ` · repeats ${esc(r.recur)}` : ""}
+          · added by ${esc(r.createdBy)}${r.status === "missed" ? " · <span style='color:#d03b3b'>not acknowledged</span>" : ""}</div>
+      </div>
+      <button class="link" data-del="${r.id}">Remove</button>
+    </div></div>`).join("");
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    await fetch("/api/reminders/" + b.dataset.del, { method:"DELETE" });
+    load();
+  });
+}
+
+async function renderMemories() {
+  const { memories } = await (await fetch("/api/memories")).json();
+  const el = document.getElementById("memories");
+  if (!memories.length) { el.innerHTML = `<p class="empty">Nothing learned yet.</p>`; return; }
+  el.innerHTML = memories.map(m => `
+    <div class="card"><div class="row">
+      <div><strong>${esc(m.text)}</strong>
+        <div class="meta">${esc(m.type)} · ${esc(m.source)} · updated ${when(m.updatedAt)}</div></div>
+      <button class="link" data-mem="${m.id}">Forget</button>
+    </div></div>`).join("");
+  el.querySelectorAll("[data-mem]").forEach(b => b.onclick = async () => {
+    await fetch("/api/memories/" + b.dataset.mem, { method:"DELETE" });
+    renderMemories();
+  });
+}
+
+document.getElementById("addRem").onsubmit = async ev => {
+  ev.preventDefault();
+  const input = document.getElementById("remPhrase");
+  const r = await fetch("/api/reminders", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({ phrase: input.value, createdBy: "family" })
+  });
+  if (!r.ok) { alert("Couldn't work out a time from that. Try 'at 12pm every day'."); return; }
+  input.value = ""; load();
+};
+
+document.getElementById("addMem").onsubmit = async ev => {
+  ev.preventDefault();
+  const text = document.getElementById("memText");
+  await fetch("/api/memories", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({
+      type: document.getElementById("memType").value,
+      subject: text.value.slice(0, 40), text: text.value, confidence: 1, pinned: true
+    })
+  });
+  text.value = ""; renderMemories();
+};
+
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
